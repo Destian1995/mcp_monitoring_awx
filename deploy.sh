@@ -42,9 +42,10 @@ if ! docker info --format '{{.ServerVersion}}' >/dev/null; then
     printf 'Cannot connect to Docker. Check that the Docker service is running and your account has access.\n' >&2
     exit 1
 fi
-if ! docker compose version >/dev/null 2>&1; then
-    printf 'Docker Compose v2 plugin is required. Install it through the approved package source.\n' >&2
-    exit 1
+if [[ "$offline" == true ]]; then
+    bash scripts/install-compose.sh --offline
+else
+    bash scripts/install-compose.sh
 fi
 
 bash scripts/init-env.sh
@@ -102,11 +103,14 @@ if [[ "$gpu" == true ]]; then
     ensure_image "$llm_image"
 fi
 
+mcp_image=$("${compose[@]}" config --images mcp)
 if [[ "$offline" == true ]]; then
-    mcp_image=$("${compose[@]}" config --images mcp)
     ensure_image "$mcp_image"
+elif docker buildx version >/dev/null 2>&1; then
+    docker build -t "$mcp_image" .
 else
-    "${compose[@]}" build mcp
+    # Docker 20.10 may have neither Compose nor Buildx preinstalled.
+    DOCKER_BUILDKIT=0 docker build -t "$mcp_image" .
 fi
 
 "${compose[@]}" up -d --no-build "${services[@]}"
