@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+models
+certs
+wheelhouse
+*.gguf
+*.pem
+*.key
+*.tar
+*.tar.gz
+.venv
+__pycache__

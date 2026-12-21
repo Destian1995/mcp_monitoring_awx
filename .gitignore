@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+models/
+certs/
+wheelhouse/
+*.gguf
+*.pem
+*.key
+*.tar
+*.tar.gz
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/

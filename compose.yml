@@ -1,0 +1,101 @@
+services:
+  llm:
+    image: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda}
+    pull_policy: never
+    profiles: [gpu]
+    restart: unless-stopped
+    command:
+      - --model
+      - /models/${MODEL_FILE:-Qwen3.5-27B.Q4_K_M.gguf}
+      - --alias
+      - ${MODEL_ALIAS:-qwen27b}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - ${LLM_CTX_SIZE:-16384}
+      - --n-gpu-layers
+      - ${LLM_GPU_LAYERS:-99}
+      - --parallel
+      - ${LLM_PARALLEL:-1}
+      - --jinja
+      - --flash-attn
+      - "on"
+    volumes:
+      - ${MODEL_DIR:-./models}:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    networks:
+      - model
+
+  mcp:
+    image: mcp-monitoring-awx:local
+    build: .
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      MCP_TRANSPORT: streamable-http
+      MCP_HOST: 0.0.0.0
+      AWX_URL: ${AWX_URL:-}
+      AWX_TOKEN: ${AWX_TOKEN:-}
+      AWX_ALLOWED_TEMPLATE_IDS: ${AWX_ALLOWED_TEMPLATE_IDS:-}
+      AWX_LAUNCH_ENABLED: ${AWX_LAUNCH_ENABLED:-false}
+      PROMETHEUS_URL: ${PROMETHEUS_URL:-}
+      PROMETHEUS_TOKEN: ${PROMETHEUS_TOKEN:-}
+      TLS_CA_FILE: ${TLS_CA_FILE:-}
+      HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-30}
+    volumes:
+      - ./certs:/certs:ro
+    networks:
+      - model
+      - infrastructure
+
+  webui:
+    image: ${WEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.14.3-slim}
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${WEBUI_BIND:-127.0.0.1}:${WEBUI_PORT:-3000}:8080"
+    environment:
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?run scripts/init-env.sh}
+      WEBUI_AUTH: "true"
+      OFFLINE_MODE: "true"
+      HF_HUB_OFFLINE: "1"
+      ENABLE_OLLAMA_API: "false"
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: ${LOCAL_MODEL_URL:-http://llm:8080/v1}
+      OPENAI_API_KEY: local-only
+      ENABLE_OPENAI_API_PASSTHROUGH: "false"
+      ENABLE_WEB_SEARCH: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      ENABLE_RUNTIMES: "false"
+      ENABLE_SUBAGENTS: "true"
+      SUBAGENTS_MAX_CONCURRENT: ${SUBAGENTS_MAX_CONCURRENT:-1}
+      SUBAGENTS_MAX_ASYNC: ${SUBAGENTS_MAX_ASYNC:-1}
+      SUBAGENTS_MAX_ITERATIONS: "6"
+      SUBAGENTS_MAX_OUTPUT: "4000"
+      ENABLE_TOOL_SERVERS: "true"
+      TOOL_SERVER_CONNECTIONS: >-
+        [{"type":"mcp","url":"http://mcp:8000/mcp","auth_type":"none","key":"",
+          "config":{"enable":true},
+          "info":{"id":"monitoring_awx","name":"Monitoring AWX","description":"AWX and Prometheus tools"}}]
+    volumes:
+      - webui-data:/app/backend/data
+    networks:
+      - model
+      - frontend
+
+networks:
+  model:
+    internal: true
+  infrastructure:
+  frontend:
+
+volumes:
+  webui-data:
