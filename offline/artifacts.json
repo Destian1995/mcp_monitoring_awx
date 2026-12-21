@@ -1,0 +1,33 @@
+{
+  "platform": "linux/amd64",
+  "compose_version": "v2.40.3",
+  "python_version": "3.11.18",
+  "images": [
+    {
+      "image": "python:3.11-slim",
+      "registry_digest": "sha256:0601b079dbe4641570f9a6f8094aa12f927dca72f81bf7419fb32fd40184dbcb",
+      "image_id": "sha256:179b34bd0da8f57b02f2efb4ae3025b2c47cd232ee12c143be868bfdc6335666",
+      "parts": [
+        "offline/images/python.tar.gz.part-000",
+        "offline/images/python.tar.gz.part-001"
+      ],
+      "compressed_bytes": 45928530
+    },
+    {
+      "image": "ghcr.io/open-webui/open-webui:v0.14.3-slim",
+      "registry_digest": "sha256:87153f4ecd1ac8fff2fdb730b94f381ca63fd0f26b4d9a0bdb165cbfbb97dba7",
+      "image_id": "sha256:18d36c1c1e11faec6ba3bfd12fec01e02de62207c705166aaa8cad172bc538f7",
+      "parts": [
+        "offline/images/open-webui.tar.gz.part-000",
+        "offline/images/open-webui.tar.gz.part-001",
+        "offline/images/open-webui.tar.gz.part-002",
+        "offline/images/open-webui.tar.gz.part-003",
+        "offline/images/open-webui.tar.gz.part-004",
+        "offline/images/open-webui.tar.gz.part-005",
+        "offline/images/open-webui.tar.gz.part-006"
+      ],
+      "compressed_bytes": 264779004
+    }
+  ],
+  "wheel_count": 29
+}

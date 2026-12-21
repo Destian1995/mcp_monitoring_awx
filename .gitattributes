@@ -1,1 +1,4 @@
 * text=auto eol=lf
+offline/images/** binary
+offline/compose/*.gz binary
+offline/wheels/*.whl binary

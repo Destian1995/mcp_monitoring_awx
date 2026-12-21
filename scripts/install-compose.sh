@@ -35,8 +35,9 @@ fi
 
 asset="docker-compose-linux-$architecture"
 url="https://github.com/docker/compose/releases/download/$version/$asset"
+bundled_file="$(cd -- "$(dirname -- "$0")/.." && pwd -P)/offline/compose/$asset.gz"
 
-if [[ "$offline" == true && -z ${COMPOSE_PLUGIN_FILE:-} ]]; then
+if [[ "$offline" == true && -z ${COMPOSE_PLUGIN_FILE:-} && ! -f "$bundled_file" ]]; then
     printf 'Compose is missing in offline mode. Transfer %s (%s) and set COMPOSE_PLUGIN_FILE to its local path.\n' "$asset" "$version" >&2
     exit 1
 fi
@@ -50,6 +51,9 @@ trap 'rm -f -- "$temporary"' EXIT
 printf 'Installing Docker Compose %s in %s\n' "$version" "$plugin_dir"
 if [[ -n ${COMPOSE_PLUGIN_FILE:-} ]]; then
     cp -- "$COMPOSE_PLUGIN_FILE" "$temporary"
+elif [[ -f "$bundled_file" ]]; then
+    printf 'Using bundled Compose archive.\n'
+    gzip -dc -- "$bundled_file" > "$temporary"
 elif command -v curl >/dev/null 2>&1; then
     curl --fail --location --show-error --retry 2 --connect-timeout 15 --max-time 300 \
         --output "$temporary" "$url"

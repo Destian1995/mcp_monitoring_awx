@@ -31,6 +31,13 @@ done
 
 cd -- "$(dirname -- "$0")"
 
+offline_bundle=false
+if [[ -f offline/artifacts.json ]]; then
+    offline_bundle=true
+    offline=true
+    printf 'Using the bundled offline deployment files.\n'
+fi
+
 for executable in docker python3; do
     if ! command -v "$executable" >/dev/null 2>&1; then
         printf 'Required executable not found: %s\n' "$executable" >&2
@@ -84,6 +91,10 @@ fi
 
 "${compose[@]}" config --quiet
 
+if [[ "$offline_bundle" == true ]]; then
+    python3 scripts/load-offline.py
+fi
+
 ensure_image() {
     local image=$1
     if docker image inspect "$image" >/dev/null 2>&1; then
@@ -104,7 +115,14 @@ if [[ "$gpu" == true ]]; then
 fi
 
 mcp_image=$("${compose[@]}" config --images mcp)
-if [[ "$offline" == true ]]; then
+if [[ "$offline_bundle" == true ]]; then
+    # Build from the loaded Python image and locally bundled wheels.
+    if docker buildx version >/dev/null 2>&1; then
+        docker build --network none --pull=false -t "$mcp_image" .
+    else
+        DOCKER_BUILDKIT=0 docker build --network none --pull=false -t "$mcp_image" .
+    fi
+elif [[ "$offline" == true ]]; then
     ensure_image "$mcp_image"
 elif docker buildx version >/dev/null 2>&1; then
     docker build -t "$mcp_image" .

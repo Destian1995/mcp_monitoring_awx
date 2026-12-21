@@ -4,6 +4,11 @@
 models
 certs
 wheelhouse
+.artifact-stage
+offline/images
+offline/compose
+offline/artifacts.json
+offline/SHA256SUMS
 *.gguf
 *.pem
 *.key

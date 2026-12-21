@@ -18,7 +18,7 @@ flowchart LR
 
 ### Подготовка проекта на Linux
 
-Требуются работающий Docker Engine и Python 3 для генерации локального секрета UI. Если Compose отсутствует, установочный скрипт автоматически установит официальный Compose v2.40.3 в пользовательский каталог `~/.docker/cli-plugins` с проверкой SHA-256. Для Docker 20.10 без Buildx используется штатный сборщик Docker. Для загрузки модели потребуется выделенное место на диске.
+Требуются работающий Docker Engine и Python 3.11 или новее. Для Linux x86_64 все артефакты для запуска UI и MCP находятся в каталоге `offline/` (около 326 МиБ). В комплект входят официальный Compose v2.40.3, Docker-образы Open WebUI v0.14.3-slim и Python 3.11-slim, а также 29 зависимостей Python для MCP. Образы разделены на части до 40 МиБ для переноса через Git.
 
 Основной сценарий установки через один скрипт:
 
@@ -28,9 +28,9 @@ cd mcp_monitoring_awx
 ./deploy.sh
 ```
 
-Скрипт создаёт `.env` и секрет WebUI, проверяет Docker, подготавливает контейнеры, запускает Open WebUI и MCP и проверяет готовность обоих сервисов. Для прямого доступа с внутреннего IPv4-адреса добавьте `--bind АДРЕС_СЕРВЕРА`. При отсутствии доступа к реестру предварительно загрузите образы и выполните `./deploy.sh --offline`. После оснащения сервера GPU и размещения модели используйте `./deploy.sh --gpu`.
+Скрипт создаёт `.env` и секрет WebUI, проверяет Docker, устанавливает Compose в пользовательский каталог `~/.docker/cli-plugins` без sudo, проверяет SHA-256 офлайн-комплекта, загружает образы в Docker и собирает MCP из локальных Python-пакетов без доступа к PyPI. Затем запускает Open WebUI и MCP и проверяет готовность обоих сервисов. Для прямого доступа с внутреннего IPv4-адреса добавьте `--bind АДРЕС_СЕРВЕРА`.
 
-Если GitHub Release недоступен на целевом сервере, перенесите официальный бинарный файл Compose v2.40.3 для архитектуры сервера из [релиза Docker Compose](https://github.com/docker/compose/releases/tag/v2.40.3) и передайте его локальный путь через `COMPOSE_PLUGIN_FILE`. Скрипт проверит контрольную сумму перед установкой. При уже доступном `docker compose` установка пропускается.
+При уже доступном `docker compose` установка пропускается. Для Docker 20.10 без Buildx используется штатный сборщик Docker. При наличии офлайн-комплекта режим `--offline` включается автоматически. Для проверки комплекта без запуска Docker выполните `python3 scripts/load-offline.py --verify-only`.
 
 Сведения о развёртывании вручную приведены ниже для диагностики и подготовки образов в закрытом контуре.
 
@@ -46,28 +46,15 @@ nano .env
 
 ### Подготовка образов
 
-Если на целевом сервере разрешён доступ к реестру контейнеров и PyPI, загрузите и соберите образы непосредственно на нём:
+Офлайн-образ Python используется для локальной сборки MCP. При развёртывании через `deploy.sh` все следующие действия выполняются автоматически. Для ручной проверки:
 
 ```bash
-docker pull ghcr.io/open-webui/open-webui:v0.14.3-slim
-docker compose build mcp
+bash scripts/install-compose.sh --offline
+python3 scripts/load-offline.py
+DOCKER_BUILDKIT=0 docker build --network none --pull=false -t mcp-monitoring-awx:local .
 ```
 
-Для закрытого контура подготовьте эти образы на согласованной Linux-машине с доступом к разрешённым источникам. Создайте архив образов и перенесите его в контур по принятому в организации каналу:
-
-```bash
-docker save -o mcp-ui-images.tar \
-  ghcr.io/open-webui/open-webui:v0.14.3-slim \
-  mcp-monitoring-awx:local
-```
-
-На целевой машине загрузите перенесённый архив:
-
-```bash
-docker load -i mcp-ui-images.tar
-```
-
-Compose использует только заранее загруженные образы (`pull_policy: never`).
+Compose использует только заранее загруженные образы (`pull_policy: never`). Идентификаторы исходных образов и версии артефактов перечислены в `offline/artifacts.json`, контрольные суммы — в `offline/SHA256SUMS`. Образы и пакеты поставляются в неизменённом виде из официальных источников Docker Hub, GHCR, GitHub Releases и PyPI.
 
 ### Запуск интерфейса и MCP
 
@@ -99,11 +86,11 @@ docker compose exec -T mcp python -m monitoring_mcp.check --backends
 
 1. Установите драйвер NVIDIA и NVIDIA Container Toolkit, проверьте `nvidia-smi` и доступ GPU из контейнера.
 2. Загрузите на согласованной машине [GGUF Q4_K_M](https://huggingface.co/Jackrong/Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled-GGUF) и проверьте хеш файла. Разместите `Qwen3.5-27B.Q4_K_M.gguf` в `models/` на целевом сервере.
-3. Предварительно загрузите `ghcr.io/ggml-org/llama.cpp:server-cuda`. Для закрытого контура перенесите его с согласованной машины через `docker save`/`docker load`. После проверки закрепите в `LLAMA_IMAGE` точный тег или digest проверенного образа.
+3. Предварительно загрузите `ghcr.io/ggml-org/llama.cpp:server-cuda`. GPU-образ и веса модели в комплект для сервера без GPU не входят. Для закрытого контура перенесите их с согласованной машины через `docker save`/`docker load` и локальный файл GGUF. После проверки закрепите в `LLAMA_IMAGE` точный тег или digest проверенного образа.
 4. Запустите GPU-профиль:
 
 ```bash
-docker compose --profile gpu up -d llm webui mcp
+./deploy.sh --gpu
 docker compose logs --tail=100 llm
 ```
 
@@ -145,6 +132,6 @@ docker compose exec -T mcp python -m monitoring_mcp.check
 
 ## Хранение данных
 
-Репозиторий предназначен для распространения исходного кода и шаблона конфигурации. `.env`, сертификаты, токены, архивы, реальные inventories и веса модели хранятся отдельно в корпоративном контуре. Команды запуска используют только локальные сервисы.
+Репозиторий содержит исходный код, шаблон конфигурации и открытые пакеты для офлайн-развёртывания. `.env`, сертификаты, токены, архивы пользовательских данных, реальные inventories и веса модели хранятся отдельно в корпоративном контуре. Команды запуска используют только локальные сервисы.
 
 Документация: [Open WebUI MCP](https://docs.openwebui.com/features/tools/mcp/), [Sub-agents](https://docs.openwebui.com/features/chat-conversations/chat-features/subagents/), [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md), [AWX API](https://docs.ansible.com/projects/awx/en/latest/rest_api/api_ref.html), [Prometheus API](https://prometheus.io/docs/prometheus/latest/querying/api/).
