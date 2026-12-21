@@ -1,0 +1,12 @@
+ARG WEBUI_BASE_IMAGE=ghcr.io/open-webui/open-webui:v0.14.3-slim
+FROM ${WEBUI_BASE_IMAGE}
+
+# The standard NumPy >= 2.4 wheels require x86-64-v2. Keep the upstream
+# WebUI image intact and use the pre-v2 baseline wheel only for old CPUs.
+COPY webui-compat.lock /tmp/webui-compat.lock
+COPY offline/webui-wheels/ /tmp/webui-wheels/
+RUN python -m pip install --no-cache-dir --no-index --no-deps \
+    --find-links=/tmp/webui-wheels --require-hashes -r /tmp/webui-compat.lock \
+    && python -m pip check \
+    && python -c 'import numpy; print("Compatible NumPy:", numpy.__version__); assert numpy.__version__ == "2.3.5"' \
+    && rm -rf /tmp/webui-wheels /tmp/webui-compat.lock

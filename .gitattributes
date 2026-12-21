@@ -2,3 +2,4 @@
 offline/images/** binary
 offline/compose/*.gz binary
 offline/wheels/*.whl binary
+offline/webui-wheels/*.whl binary

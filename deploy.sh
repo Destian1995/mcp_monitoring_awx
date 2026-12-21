@@ -57,13 +57,18 @@ fi
 
 bash scripts/init-env.sh
 
+set_env_value() {
+    local key=$1 value=$2
+    if grep -q "^${key}=" .env; then
+        sed -i "s|^${key}=.*|${key}=${value}|" .env
+    else
+        printf '\n%s=%s\n' "$key" "$value" >> .env
+    fi
+}
+
 if [[ -n "$bind_address" ]]; then
     python3 -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "$bind_address"
-    if grep -q '^WEBUI_BIND=' .env; then
-        sed -i "s/^WEBUI_BIND=.*/WEBUI_BIND=$bind_address/" .env
-    else
-        printf '\nWEBUI_BIND=%s\n' "$bind_address" >> .env
-    fi
+    set_env_value WEBUI_BIND "$bind_address"
 fi
 
 compose=(docker compose)
@@ -107,8 +112,37 @@ ensure_image() {
     fi
 }
 
-webui_image=$("${compose[@]}" config --images webui)
-ensure_image "$webui_image"
+build_image() {
+    if docker buildx version >/dev/null 2>&1; then
+        docker build "$@"
+    else
+        DOCKER_BUILDKIT=0 docker build "$@"
+    fi
+}
+
+supports_x86_v2() {
+    local flags flag
+    flags=$(awk -F: '$1 ~ /^flags[[:space:]]*$/ {print $2; exit}' /proc/cpuinfo)
+    for flag in pni ssse3 sse4_1 sse4_2 popcnt cx16 lahf_lm; do
+        if [[ " $flags " != *" $flag "* ]]; then
+            return 1
+        fi
+    done
+}
+
+webui_base_image=$(WEBUI_RUNTIME_IMAGE= "${compose[@]}" config --images webui)
+ensure_image "$webui_base_image"
+if [[ $(uname -m) == x86_64 ]] && ! supports_x86_v2; then
+    printf 'Host lacks x86-64-v2. Building WebUI with the bundled compatible NumPy 2.3.5 wheel.\n'
+    webui_runtime_image=mcp-monitoring-webui:compat
+    build_image --network none --pull=false --build-arg "WEBUI_BASE_IMAGE=$webui_base_image" \
+        -f Dockerfile.webui-compat -t "$webui_runtime_image" .
+    set_env_value WEBUI_RUNTIME_IMAGE "$webui_runtime_image"
+else
+    set_env_value WEBUI_RUNTIME_IMAGE ""
+fi
+unset WEBUI_RUNTIME_IMAGE
+
 if [[ "$gpu" == true ]]; then
     llm_image=$("${compose[@]}" config --images llm)
     ensure_image "$llm_image"
@@ -117,18 +151,12 @@ fi
 mcp_image=$("${compose[@]}" config --images mcp)
 if [[ "$offline_bundle" == true ]]; then
     # Build from the loaded Python image and locally bundled wheels.
-    if docker buildx version >/dev/null 2>&1; then
-        docker build --network none --pull=false -t "$mcp_image" .
-    else
-        DOCKER_BUILDKIT=0 docker build --network none --pull=false -t "$mcp_image" .
-    fi
+    build_image --network none --pull=false -t "$mcp_image" .
 elif [[ "$offline" == true ]]; then
     ensure_image "$mcp_image"
-elif docker buildx version >/dev/null 2>&1; then
-    docker build -t "$mcp_image" .
 else
     # Docker 20.10 may have neither Compose nor Buildx preinstalled.
-    DOCKER_BUILDKIT=0 docker build -t "$mcp_image" .
+    build_image -t "$mcp_image" .
 fi
 
 "${compose[@]}" up -d --no-build "${services[@]}"
@@ -152,6 +180,21 @@ for (( attempt=1; attempt<=100; attempt++ )); do
             ready=true
             break
         fi
+    fi
+    if (( attempt % 5 == 0 )); then
+        for service in "${services[@]}"; do
+            container=$("${compose[@]}" ps -a -q "$service")
+            if [[ -n "$container" ]]; then
+                restart_count=$(docker inspect --format '{{.RestartCount}}' "$container")
+                state=$(docker inspect --format '{{.State.Status}}' "$container")
+                if [[ "$state" == exited || "$state" == dead || "$restart_count" -ge 3 ]]; then
+                    printf '%s failed to start (state=%s, restarts=%s).\n' "$service" "$state" "$restart_count" >&2
+                    "${compose[@]}" logs --tail=40 "$service"
+                    exit 1
+                fi
+            fi
+        done
+        printf 'Waiting for WebUI and MCP (check %s/100)...\n' "$attempt"
     fi
     sleep 3
 done

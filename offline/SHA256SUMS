@@ -1,4 +1,4 @@
-982c68eb32e206217dae8ae1bc62098ddebe94ab268d8905b99175b194cdd57d  offline/artifacts.json
+b86e93cf6501ab363239b7eac4cd65c05c64e211087a527928c1c43ca18a241c  offline/artifacts.json
 e63cdec2da42e61a9e66cc8d5764bb4682349c0ece36578ccf205c6227001e15  offline/compose/docker-compose-linux-x86_64.gz
 fbb10e87f2ce496d738ec60630e40446f25c0ddcaba276726f0f2a92f23defdc  offline/images/open-webui.tar.gz.part-000
 1bbfd6e98dca0b898eebc91be2d7d3cdf6a52c1823e2b1b39a768d32a46c48f9  offline/images/open-webui.tar.gz.part-001
@@ -9,6 +9,7 @@ fbb10e87f2ce496d738ec60630e40446f25c0ddcaba276726f0f2a92f23defdc  offline/images
 37c1a35af8c2e3fa89149e2fa51b3a26c67bec62e28ad9901aae12e3cc8e9c7d  offline/images/open-webui.tar.gz.part-006
 7aac766de9adeee9d778d4c5f560c53d1df5a8f59346c6a7df89347850d07dca  offline/images/python.tar.gz.part-000
 4eae7174e88a141538c4005f8c6a53d00ac22a8426a15e0f631bc8627a6d3ce3  offline/images/python.tar.gz.part-001
+0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28  offline/webui-wheels/numpy-2.3.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0  offline/wheels/annotated_types-0.8.0-py3-none-any.whl
 c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026  offline/wheels/anyio-4.16.0-py3-none-any.whl
 c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309  offline/wheels/attrs-26.1.0-py3-none-any.whl

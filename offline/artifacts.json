@@ -29,5 +29,10 @@
       "compressed_bytes": 264779004
     }
   ],
-  "wheel_count": 29
+  "wheel_count": 29,
+  "webui_cpu_compatibility": {
+    "numpy_version": "2.3.5",
+    "wheel": "offline/webui-wheels/numpy-2.3.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+    "reason": "x86-64-v2 is unavailable"
+  }
 }
