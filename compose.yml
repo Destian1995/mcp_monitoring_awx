@@ -34,6 +34,36 @@ services:
     networks:
       - model
 
+  llm-cpu:
+    image: ${LLAMA_CPU_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    pull_policy: never
+    profiles: [cpu]
+    restart: unless-stopped
+    command:
+      - --model
+      - /models/${CPU_MODEL_FILE:-Qwen3-4B-Instruct-2507-Q4_K_M.gguf}
+      - --alias
+      - ${CPU_MODEL_ALIAS:-qwen4b-cpu}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - ${CPU_LLM_CTX_SIZE:-8192}
+      - --threads
+      - ${CPU_LLM_THREADS:-4}
+      - --n-gpu-layers
+      - "0"
+      - --parallel
+      - "1"
+      - --jinja
+    volumes:
+      - ${MODEL_DIR:-./models}:/models:ro
+    networks:
+      model:
+        aliases:
+          - llm
+
   mcp:
     image: mcp-monitoring-awx:local
     build: .

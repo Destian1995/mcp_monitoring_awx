@@ -84,6 +84,20 @@ docker compose exec -T mcp python -m monitoring_mcp.check --backends
 
 Без доступной локальной модели UI и MCP работают, но генерация ответов и делегирование начнут работать после подключения LLM.
 
+## Пилотная модель на CPU
+
+Для функциональной проверки инструментов AWX и VMAgent можно использовать Qwen3-4B-Instruct-2507 в формате GGUF Q4_K_M. На имеющемся сервере без GPU скорость зависит от процессора и доступных инструкций. Профиль `cpu` использует четыре потока, контекст 8192 токена и один запрос за раз.
+
+Загрузите [GGUF-файл модели](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/blob/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf) в `models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`. Подготовьте CPU-образ `ghcr.io/ggml-org/llama.cpp:server` и проверьте его на сервере. Для закрытого контура используйте `docker save` и `docker load`.
+
+```bash
+docker run --rm --network none ghcr.io/ggml-org/llama.cpp:server --version
+docker compose --profile cpu up -d llm-cpu
+docker compose logs -f llm-cpu
+```
+
+В закрытой сети Compose CPU-профиль использует адрес `http://llm:8080/v1`, а Open WebUI показывает модель `qwen4b-cpu`. Запускайте один из профилей модели (`cpu` или `gpu`), поскольку оба используют этот адрес. В настройках модели выберите Function Calling `Native` и активируйте MCP-инструменты `Monitoring AWX` в чате. Для проверки задайте: «Найди в AWX список Job Templates и инвентарей, укажи их имена и ID. Используй инструменты MCP».
+
 ## Подключение Qwen 27B после выделения ресурсов
 
 Пилотная конфигурация для одного активного пользователя — 8 vCPU, 32 ГБ RAM и 24 ГБ VRAM. Рекомендуемая конфигурация — 16 vCPU с AVX2, 64 ГБ RAM, 48 ГБ VRAM и 250 ГБ SSD/NVMe. Реальную скорость и доступную длину контекста необходимо проверить нагрузочным тестом.
