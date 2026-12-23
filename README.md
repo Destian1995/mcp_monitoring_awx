@@ -76,6 +76,8 @@ docker compose exec -T mcp python -m monitoring_mcp.check
 
 В Settings → Integrations → Tools → Connectors уже задан MCP-сервер `Monitoring AWX` с адресом `http://mcp:8000/mcp`. При необходимости выберите MCP (Streamable HTTP), Auth `None`, Connection ID `monitoring_awx`, затем Verify Connection и Save. MCP-порт доступен только в сетях Compose.
 
+При обновлении старого развёртывания Open WebUI 0.14.3 с ошибкой загрузки коннекторов выполните `bash scripts/repair-webui-connector.sh`. Скрипт добавляет обязательное поле `path` в сохранённую конфигурацию `Monitoring AWX` и перезапускает WebUI с обновлённым Compose.
+
 Проверка внутренних API после заполнения `.env`:
 
 ```bash

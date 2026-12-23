@@ -112,7 +112,7 @@ services:
       SUBAGENTS_MAX_OUTPUT: "4000"
       ENABLE_TOOL_SERVERS: "true"
       TOOL_SERVER_CONNECTIONS: >-
-        [{"type":"mcp","url":"http://mcp:8000/mcp","auth_type":"none","key":"",
+        [{"type":"mcp","url":"http://mcp:8000/mcp","path":"openapi.json","auth_type":"none","key":"",
           "config":{"enable":true},
           "info":{"id":"monitoring_awx","name":"Monitoring AWX","description":"AWX and VMAgent target checks"}}]
     volumes:
