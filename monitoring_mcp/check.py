@@ -1,13 +1,14 @@
 """Verify the running MCP endpoint without loading a language model."""
 
 import argparse
+import json
 
 import httpx
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backends", action="store_true", help="Also perform read-only AWX and Prometheus checks")
+    parser.add_argument("--backends", action="store_true", help="Also perform read-only AWX and VictoriaMetrics checks")
     args = parser.parse_args()
 
     with httpx.Client(timeout=40, trust_env=False) as client:
@@ -37,15 +38,28 @@ def main() -> None:
         for tool in tools:
             print(f"  {tool['name']}")
         if args.backends:
-            checks = (
+            checks = [
                 ("awx_list_inventories", {}),
-                ("prometheus_query", {"query": "up"}),
-            )
+                ("prometheus_targets", {"unhealthy_only": True}),
+            ]
+            failures = []
             for request_id, (name, arguments) in enumerate(checks, start=3):
-                result = call("tools/call", request_id, {"name": name, "arguments": arguments})
-                if result.get("isError"):
-                    raise RuntimeError(f"{name} failed: {result.get('content')}")
-                print(f"{name}: OK")
+                try:
+                    result = call("tools/call", request_id, {"name": name, "arguments": arguments})
+                    if result.get("isError"):
+                        raise RuntimeError(str(result.get("content")))
+                    if name == "prometheus_targets":
+                        targets = result.get("structuredContent")
+                        if targets is None:
+                            targets = json.loads(result["content"][0]["text"])
+                        if targets.get("errors"):
+                            raise RuntimeError(f"Some VMAgents failed: {targets['errors']}")
+                except (RuntimeError, httpx.HTTPError, ValueError, KeyError) as exc:
+                    failures.append(f"{name}: {exc}")
+                else:
+                    print(f"{name}: OK")
+            if failures:
+                raise RuntimeError("Backend checks failed: " + "\n".join(failures))
 
 
 if __name__ == "__main__":

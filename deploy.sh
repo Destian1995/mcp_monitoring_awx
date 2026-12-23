@@ -212,4 +212,4 @@ printf '\nOpen WebUI is ready: %s\n' "$ui_url"
 if [[ "$gpu" == false ]]; then
     printf 'The UI and MCP are running. Connect a local GPU model to enable chat and delegation.\n'
 fi
-printf 'Configure internal AWX/Prometheus endpoints and tokens in .env, then run this script again to apply.\n'
+printf 'Configure internal AWX/VMAgent endpoints and tokens in .env, then run this script again to apply.\n'

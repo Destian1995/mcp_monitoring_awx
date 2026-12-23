@@ -1,7 +1,8 @@
-"""MCP tools for AWX job templates and Prometheus diagnostics."""
+"""MCP tools for AWX job templates and VMAgent target checks."""
 
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from mcp.server.fastmcp import FastMCP
 
@@ -10,7 +11,7 @@ from .api import awx_page, positive_id, request_json
 
 mcp = FastMCP(
     "Monitoring AWX",
-    instructions="Use AWX and Prometheus tools for infrastructure diagnosis. Launch a job when the user requests a deployment or diagnostic task, using an approved template and the specified target. Check the returned job ID and status before reporting success.",
+    instructions="Use AWX and VMAgent target status for infrastructure diagnosis. Launch a job when the user requests a deployment or diagnostic task, using an approved template and the specified target. Check the returned job ID and status. After deploying an exporter, search for its host and exporter in the target list and report availability only for a matching target with health up. Report missing targets and any monitoring sources that could not be checked.",
     host=os.environ.get("MCP_HOST", "127.0.0.1"),
     port=8000,
     stateless_http=True,
@@ -72,47 +73,60 @@ def awx_job_events(job_id: int, page: int = 1, failures_only: bool = True) -> di
 
 
 @mcp.tool()
-def prometheus_query(query: str) -> dict:
-    """Evaluate an instant PromQL query, returning up to 20 series."""
-    if not query.strip() or len(query) > 4000:
-        raise ValueError("Provide a non-empty PromQL query, at most 4000 characters")
-    payload = request_json("PROMETHEUS", "/api/v1/query", params={"query": query, "timeout": "15s"})
-    if payload.get("status") != "success":
-        raise RuntimeError("Prometheus query failed")
-    data = payload["data"]
-    result = data["result"]
-    if isinstance(result, list) and data["resultType"] in {"vector", "matrix"}:
-        truncated = len(result) > 20
-        series = result[:20]
-        if data["resultType"] == "matrix":
-            for item in series:
-                values = item.get("values", [])
-                truncated |= len(values) > 60
-                item["values"] = values[-60:]
-        return {"resultType": data["resultType"], "result": series, "truncated": truncated}
-    return data
-
-
-@mcp.tool()
-def prometheus_targets(job: str = "", unhealthy_only: bool = False) -> dict:
-    """Check exporter targets, optionally filtered by job and unhealthy status."""
-    data = request_json("PROMETHEUS", "/api/v1/targets", params={"state": "active"})
-    targets = [target for target in data["data"]["activeTargets"]
-               if (not job or target.get("labels", {}).get("job") == job)
-               and (not unhealthy_only or target.get("health") != "up")]
+def prometheus_targets(job: str = "", unhealthy_only: bool = False, search: str = "") -> dict:
+    """Check VMAgent exporter targets by job, unhealthy status, or a search in the instance and scrape URL."""
+    agent_urls = list(dict.fromkeys(
+        url.strip().rstrip("/") for url in os.environ.get("VMAGENT_URLS", "").split(",") if url.strip()
+    ))
+    if not agent_urls:
+        raise ValueError("Set VMAGENT_URLS to the VMAgent server URLs")
+    targets = []
+    errors = []
+    search = search.strip().casefold()
+    with ThreadPoolExecutor(max_workers=min(len(agent_urls), 4)) as executor:
+        requests = [
+            (url, executor.submit(
+                request_json, "VMAGENT", "/api/v1/targets",
+                base_url=url, params={"state": "active"},
+            )) for url in agent_urls
+        ]
+        for url, request in requests:
+            try:
+                active_targets = request.result()["data"]["activeTargets"]
+                if not isinstance(active_targets, list):
+                    raise ValueError("Invalid activeTargets response")
+            except (RuntimeError, ValueError, KeyError, TypeError) as exc:
+                errors.append({"source": url, "error": str(exc)})
+                continue
+            for target in active_targets:
+                labels = target.get("labels", {})
+                if (job and labels.get("job") != job) or (unhealthy_only and target.get("health") == "up"):
+                    continue
+                if search and not any(search in str(value).casefold() for value in (
+                    labels.get("instance", ""), labels.get("job", ""), target.get("scrapeUrl", ""),
+                )):
+                    continue
+                item = {
+                    "job": labels.get("job"),
+                    "instance": labels.get("instance"),
+                    "health": target.get("health"),
+                    "last_error": target.get("lastError", ""),
+                    "source": url,
+                }
+                if target.get("scrapeUrl"):
+                    item["scrape_url"] = target["scrapeUrl"]
+                targets.append(item)
+    if len(errors) == len(agent_urls):
+        raise RuntimeError("All VMAgent requests failed: " + ", ".join(
+            f"{error['source']}: {error['error']}" for error in errors
+        ))
     targets.sort(key=lambda target: target.get("health") == "up")
     return {
         "total": len(targets),
-        "targets": [
-            {
-                "job": target.get("labels", {}).get("job"),
-                "instance": target.get("labels", {}).get("instance"),
-                "health": target.get("health"),
-                "last_error": target.get("lastError", ""),
-            }
-            for target in targets[:30]
-        ],
+        "targets": targets[:30],
         "truncated": len(targets) > 30,
+        "sources": agent_urls,
+        "errors": errors,
     }
 
 

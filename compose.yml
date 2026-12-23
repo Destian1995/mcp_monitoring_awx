@@ -46,8 +46,8 @@ services:
       AWX_TOKEN: ${AWX_TOKEN:-}
       AWX_ALLOWED_TEMPLATE_IDS: ${AWX_ALLOWED_TEMPLATE_IDS:-}
       AWX_LAUNCH_ENABLED: ${AWX_LAUNCH_ENABLED:-false}
-      PROMETHEUS_URL: ${PROMETHEUS_URL:-}
-      PROMETHEUS_TOKEN: ${PROMETHEUS_TOKEN:-}
+      VMAGENT_URLS: ${VMAGENT_URLS:-}
+      VMAGENT_TOKEN: ${VMAGENT_TOKEN:-}
       TLS_CA_FILE: ${TLS_CA_FILE:-}
       HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-30}
     volumes:
@@ -84,7 +84,7 @@ services:
       TOOL_SERVER_CONNECTIONS: >-
         [{"type":"mcp","url":"http://mcp:8000/mcp","auth_type":"none","key":"",
           "config":{"enable":true},
-          "info":{"id":"monitoring_awx","name":"Monitoring AWX","description":"AWX and Prometheus tools"}}]
+          "info":{"id":"monitoring_awx","name":"Monitoring AWX","description":"AWX and VMAgent target checks"}}]
     volumes:
       - webui-data:/app/backend/data
     networks:

@@ -1,6 +1,6 @@
 # MCP для мониторинга и AWX
 
-Локальная связка Open WebUI, MCP и Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled для диагностики инфраструктуры, анализа Prometheus и запуска существующих AWX Job Templates. Модель и интерфейс размещаются внутри корпоративной сети.
+Локальная связка Open WebUI, MCP и Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled для диагностики инфраструктуры, проверки доступности экспортеров через VMAgent и запуска существующих AWX Job Templates. Модель и интерфейс размещаются внутри корпоративной сети.
 
 ```mermaid
 flowchart LR
@@ -8,7 +8,7 @@ flowchart LR
     UI --> LLM[llama.cpp / Qwen 27B]
     UI --> MCP[MCP Streamable HTTP]
     MCP --> AWX[AWX REST API]
-    MCP --> PROM[Prometheus HTTP API]
+    MCP --> VM[VMAgent targets API]
     AWX --> H[Управляемые серверы]
 ```
 
@@ -44,7 +44,9 @@ bash scripts/init-env.sh
 nano .env
 ```
 
-Укажите реальные внутренние `AWX_URL`, `AWX_TOKEN`, `PROMETHEUS_URL` и, при необходимости, `PROMETHEUS_TOKEN`. В `.env` также создаётся секрет Open WebUI. Для HTTPS с корпоративным CA поместите публичный CA bundle в `certs/`, например `certs/corp-ca.pem`, с правами чтения для контейнера и укажите `TLS_CA_FILE=/certs/corp-ca.pem`. Проверка TLS включена.
+Укажите реальные внутренние `AWX_URL`, `AWX_TOKEN` и адреса VMAgent. В `.env` также создаётся секрет Open WebUI. Для HTTPS с корпоративным CA поместите публичный CA bundle в `certs/`, например `certs/corp-ca.pem`, с правами чтения для контейнера и укажите `TLS_CA_FILE=/certs/corp-ca.pem`. Проверка TLS включена.
+
+Для мониторинга целей укажите адреса VMAgent через запятую в `VMAGENT_URLS`, без `/targets` и `/api/v1`. При необходимости заполните `VMAGENT_TOKEN` для авторизации на этих адресах. Инструмент `prometheus_targets` опрашивает `/api/v1/targets` всех настроенных VMAgent, показывает источник каждой цели и сообщает об ошибках подключения. Аргумент `search` позволяет найти конкретный экземпляр экспортера по имени сервера или адресу цели.
 
 ### Подготовка образов
 
@@ -112,8 +114,7 @@ docker compose logs --tail=100 llm
 | `awx_list_job_templates` | Поиск шаблонов диагностики и деплоя |
 | `awx_list_jobs` | Поиск недавних заданий |
 | `awx_job_status`, `awx_job_events` | Статус заданий и события для диагностики |
-| `prometheus_query` | Выполнение PromQL |
-| `prometheus_targets` | Состояние экспортеров |
+| `prometheus_targets` | Состояние экспортеров на всех настроенных VMAgent, поиск по серверу или адресу цели |
 | `awx_launch_job_template` | Запуск разрешённого шаблона AWX |
 
 Для деплоя экспортера создайте или проверьте соответствующие Job Templates в AWX, их inventories и credentials. Включите Prompt on launch для поля Limit. Укажите ID этих шаблонов в `AWX_ALLOWED_TEMPLATE_IDS` и установите `AWX_LAUNCH_ENABLED=true` в `.env`, затем примените настройки:
@@ -123,17 +124,17 @@ docker compose up -d --force-recreate mcp
 docker compose exec -T mcp python -m monitoring_mcp.check
 ```
 
-Перед запуском MCP проверяет разрешённый ID шаблона и явный хост или группу inventory. AWX выполняет задание асинхронно. Модель может запросить итоговый статус задания и проверить метрики экспортера после его завершения. Доступ AWX выдаётся через соответствующие роли и токен сервисной учётной записи.
+Перед запуском MCP проверяет разрешённый ID шаблона и явный хост или группу inventory. AWX выполняет задание асинхронно. Модель может запросить итоговый статус задания и проверить наличие цели со статусом `up` в VMAgent после его завершения. Доступ AWX выдаётся через соответствующие роли и токен сервисной учётной записи.
 
 Примеры заданий в чате:
 
 - «Проверь доступность экспортеров и перечисли неработающие цели».
 - «Найди шаблон диагностики Linux в AWX и проверь состояние последнего задания по его ID».
-- «Делегируй проверку Prometheus и AWX подагенту и обобщи результаты».
+- «Делегируй проверку целей VMAgent и AWX подагенту и обобщи результаты».
 - «Запусти согласованный Job Template Node Exporter для выбранного хоста и проверь результат по ID задания».
 
 ## Хранение данных
 
 Репозиторий содержит исходный код, шаблон конфигурации и открытые пакеты для офлайн-развёртывания. `.env`, сертификаты, токены, архивы пользовательских данных, реальные inventories и веса модели хранятся отдельно в корпоративном контуре. Команды запуска используют только локальные сервисы.
 
-Документация: [Open WebUI MCP](https://docs.openwebui.com/features/tools/mcp/), [Sub-agents](https://docs.openwebui.com/features/chat-conversations/chat-features/subagents/), [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md), [AWX API](https://docs.ansible.com/projects/awx/en/latest/rest_api/api_ref.html), [Prometheus API](https://prometheus.io/docs/prometheus/latest/querying/api/).
+Документация: [Open WebUI MCP](https://docs.openwebui.com/features/tools/mcp/), [Sub-agents](https://docs.openwebui.com/features/chat-conversations/chat-features/subagents/), [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md), [AWX API](https://docs.ansible.com/projects/awx/en/latest/rest_api/api_ref.html), [VictoriaMetrics API](https://docs.victoriametrics.com/victoriametrics/url-examples/).

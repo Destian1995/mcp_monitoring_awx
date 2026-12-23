@@ -7,13 +7,16 @@ from urllib.parse import urlsplit
 import httpx
 
 
-def request_json(service: str, path: str, *, method: str = "GET", params=None, payload=None):
-    base_url = os.environ.get(f"{service}_URL", "").strip().rstrip("/")
+def request_json(
+    service: str, path: str, *, method: str = "GET", params=None, payload=None, base_url: str | None = None,
+):
+    url_setting = f"{service}_URL" if base_url is None else f"{service}_URLS"
+    base_url = (os.environ.get(url_setting, "") if base_url is None else base_url).strip().rstrip("/")
     parsed = urlsplit(base_url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
-        raise ValueError(f"Set {service}_URL to the internal server URL")
+        raise ValueError(f"Set {url_setting} to a valid internal server URL")
     if parsed.query or parsed.fragment:
-        raise ValueError(f"{service}_URL must not contain a query or fragment")
+        raise ValueError(f"{url_setting} must not contain a query or fragment")
 
     token = os.environ.get(f"{service}_TOKEN", "").strip()
     if service == "AWX" and not token:
