@@ -8,7 +8,7 @@ case "$model_alias" in
     qwen17b-cpu)
         tag=qwen3-1.7b-cpu
         filename=Qwen3-1.7B-Q4_K_M.gguf
-        checksum=b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897
+        checksum=d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5
         ;;
     qwen4b-cpu)
         tag=qwen3-4b-cpu

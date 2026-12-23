@@ -41,10 +41,13 @@ jobs:
           set -euo pipefail
           name=Qwen3-1.7B-Q4_K_M.gguf
           release=https://github.com/Destian1995/mcp_monitoring_awx/releases/download/qwen3-1.7b-cpu
+          source=https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/daeb8e2d528a760970442092f6bf1e55c3b659eb
           mkdir -p package
-          curl --fail --location --retry 3 --output "package/$name" "$release/$name"
-          printf '%s  %s\n' b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897 "package/$name" | sha256sum --check
-          curl --fail --location --retry 3 --output package/LICENSE-Qwen3.txt "$release/LICENSE-Qwen3.txt"
+          if ! curl --fail --location --connect-timeout 15 --max-time 180 --output "package/$name" "$source/$name"; then
+            curl --fail --location --retry 3 --output "package/$name" "$release/$name"
+          fi
+          printf '%s  %s\n' d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5 "package/$name" | sha256sum --check
+          curl --fail --location --retry 3 --output package/LICENSE-Qwen3.txt https://github.com/Destian1995/mcp_monitoring_awx/releases/download/qwen3-4b-cpu/LICENSE-Qwen3.txt
 
       - name: Smoke test native tool calling on the 1.7B model
         if: inputs.model == 'qwen3-1.7b-cpu'
@@ -90,13 +93,20 @@ jobs:
           cat > package/Dockerfile <<'EOF'
           FROM scratch
           ARG MODEL_FILE
+          ARG MODEL_SOURCE
           LABEL org.opencontainers.image.source="https://github.com/Destian1995/mcp_monitoring_awx"
-          LABEL org.opencontainers.image.description="Qwen3 CPU pilot GGUF Q4_K_M, quantized by Unsloth"
+          LABEL org.opencontainers.image.description="Qwen3 CPU pilot GGUF Q4_K_M"
+          LABEL org.opencontainers.image.documentation="${MODEL_SOURCE}"
           LABEL org.opencontainers.image.licenses="Apache-2.0"
           COPY ${MODEL_FILE} /models/${MODEL_FILE}
           COPY LICENSE-Qwen3.txt /LICENSE-Qwen3.txt
           EOF
-          docker build --build-arg "MODEL_FILE=$model_name" --tag "ghcr.io/destian1995/mcp-monitoring-awx-model:$MODEL_TAG" package
+          if [[ "$MODEL_TAG" == qwen3-1.7b-cpu ]]; then
+            model_source=https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF
+          else
+            model_source=https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF
+          fi
+          docker build --build-arg "MODEL_FILE=$model_name" --build-arg "MODEL_SOURCE=$model_source" --tag "ghcr.io/destian1995/mcp-monitoring-awx-model:$MODEL_TAG" package
 
       - name: Publish package to GHCR
         env:
