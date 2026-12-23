@@ -11,7 +11,7 @@ from .api import awx_page, positive_id, request_json
 
 mcp = FastMCP(
     "Monitoring AWX",
-    instructions="Use AWX and VMAgent target status for infrastructure diagnosis. Launch a job when the user requests a deployment or diagnostic task, using an approved template and the specified target. Check the returned job ID and status. After deploying an exporter, search for its host and exporter in the target list and report availability only for a matching target with health up. Report missing targets and any monitoring sources that could not be checked.",
+    instructions="Use AWX and VMAgent target status for infrastructure diagnosis. To find the inventory configured in a named AWX job template, call awx_job_template_inventory with the template name. Use the returned inventory ID and name as the source for inventory questions. Launch a job when the user requests a deployment or diagnostic task, using an approved template and the specified target. Check the returned job ID and status. After deploying an exporter, search for its host and exporter in the target list and report availability only for a matching target with health up. Report missing targets and any monitoring sources that could not be checked.",
     host=os.environ.get("MCP_HOST", "127.0.0.1"),
     port=8000,
     stateless_http=True,
@@ -21,13 +21,13 @@ mcp = FastMCP(
 
 @mcp.tool()
 def awx_list_inventories(search: str = "", page: int = 1) -> dict:
-    """List AWX inventories with their identifiers, optionally searching by name."""
+    """List AWX inventories by inventory name. For an inventory configured in a job template, use awx_job_template_inventory."""
     return awx_page("/api/v2/inventories/", ("id", "name", "total_hosts"), page, search=search)
 
 
 @mcp.tool()
 def awx_list_hosts(inventory_id: int, search: str = "", page: int = 1) -> dict:
-    """List hosts in one AWX inventory."""
+    """List hosts in an AWX inventory using its inventory ID."""
     return awx_page(
         f"/api/v2/inventories/{positive_id(inventory_id)}/hosts/",
         ("id", "name", "enabled"), page, search=search,
@@ -36,11 +36,61 @@ def awx_list_hosts(inventory_id: int, search: str = "", page: int = 1) -> dict:
 
 @mcp.tool()
 def awx_list_job_templates(search: str = "", page: int = 1) -> dict:
-    """Find existing AWX deployment or diagnostics job templates."""
-    return awx_page(
-        "/api/v2/job_templates/", ("id", "name", "job_type", "ask_limit_on_launch"),
+    """Find AWX job templates by template name, including the inventory configured in each template."""
+    data = awx_page(
+        "/api/v2/job_templates/",
+        ("id", "name", "job_type", "ask_limit_on_launch", "inventory", "ask_inventory_on_launch", "summary_fields"),
         page, search=search,
     )
+    for template in data["results"]:
+        template.update(_template_inventory_fields(template))
+        template.pop("summary_fields")
+        template.pop("inventory")
+    return data
+
+
+def _template_inventory_fields(template: dict) -> dict:
+    summary = (template.get("summary_fields") or {}).get("inventory") or {}
+    inventory_id = template.get("inventory")
+    inventory_name = (
+        summary.get("name") if inventory_id is not None and summary.get("id") in (None, inventory_id) else None
+    )
+    return {
+        "inventory_id": inventory_id,
+        "inventory_name": inventory_name,
+        "ask_inventory_on_launch": template.get("ask_inventory_on_launch"),
+    }
+
+
+@mcp.tool()
+def awx_job_template_inventory(template_name: str, page: int = 1) -> dict:
+    """Find the inventory name and ID configured in an AWX Job Template by its exact template name."""
+    template_name = template_name.strip()
+    if not template_name:
+        raise ValueError("Provide the AWX job template name")
+    data = awx_page(
+        "/api/v2/job_templates/",
+        ("id", "name", "inventory", "ask_inventory_on_launch", "summary_fields"),
+        page, name=template_name,
+    )
+    results = []
+    for template in data["results"]:
+        summary_fields = template.get("summary_fields") or {}
+        result = {
+            "template_id": template.get("id"),
+            "template_name": template.get("name"),
+            "organization_name": (summary_fields.get("organization") or {}).get("name"),
+            **_template_inventory_fields(template),
+        }
+        if result["inventory_id"] and not result["inventory_name"]:
+            try:
+                inventory = request_json("AWX", f"/api/v2/inventories/{positive_id(result['inventory_id'])}/")
+                result["inventory_name"] = inventory.get("name")
+            except RuntimeError as exc:
+                result["inventory_lookup_error"] = str(exc)
+        results.append(result)
+    data["results"] = results
+    return data
 
 
 @mcp.tool()

@@ -31,6 +31,44 @@ class LaunchTests(unittest.TestCase):
 
 
 class DiagnosticsTests(unittest.TestCase):
+    @patch("monitoring_mcp.api.request_json", return_value={"count": 1, "next": None, "results": [
+        {"id": 7, "name": "Deploy Windows", "inventory": 42, "ask_inventory_on_launch": False,
+         "summary_fields": {"inventory": {"id": 42, "name": "Production Windows"},
+                            "organization": {"name": "Operations"}}},
+    ]})
+    def test_inventory_lookup_by_job_template_name_uses_attached_inventory(self, request):
+        result = server.awx_job_template_inventory("Deploy Windows")["results"][0]
+        self.assertEqual(result["template_id"], 7)
+        self.assertEqual(result["inventory_id"], 42)
+        self.assertEqual(result["inventory_name"], "Production Windows")
+        request.assert_called_once_with("AWX", "/api/v2/job_templates/", params={
+            "page": 1, "page_size": 20, "name": "Deploy Windows",
+        })
+
+    @patch("monitoring_mcp.api.request_json", return_value={"count": 1, "next": None, "results": [
+        {"id": 7, "name": "Deploy Windows", "inventory": 42,
+         "summary_fields": {"inventory": {"id": 42, "name": "Production Windows"},
+                            "credentials": [{"id": 31, "name": "Example credential"}]}},
+    ]})
+    def test_template_list_includes_inventory_without_other_summary_fields(self, request):
+        result = server.awx_list_job_templates(search="Windows")["results"][0]
+        self.assertEqual(result["name"], "Deploy Windows")
+        self.assertEqual(result["inventory_name"], "Production Windows")
+        self.assertNotIn("summary_fields", result)
+
+    @patch("monitoring_mcp.server.request_json", return_value={"id": 42, "name": "Production Windows"})
+    @patch("monitoring_mcp.api.request_json", return_value={"count": 2, "next": None, "results": [
+        {"id": 7, "name": "Duplicate name", "inventory": 42},
+        {"id": 8, "name": "Duplicate name", "inventory": None, "ask_inventory_on_launch": True},
+    ]})
+    def test_template_inventory_resolves_missing_summary_and_handles_unconfigured_inventory(self, page, detail):
+        results = server.awx_job_template_inventory("Duplicate name")["results"]
+        self.assertEqual(results[0]["inventory_name"], "Production Windows")
+        self.assertIsNone(results[1]["inventory_id"])
+        self.assertIsNone(results[1]["inventory_name"])
+        self.assertTrue(results[1]["ask_inventory_on_launch"])
+        detail.assert_called_once_with("AWX", "/api/v2/inventories/42/")
+
     @patch.dict(os.environ, {"VMAGENT_URLS": "https://agent.example"})
     @patch("monitoring_mcp.server.request_json", return_value={"data": {"activeTargets": [
         {"labels": {"job": "node", "instance": "host01"}, "health": "up"},

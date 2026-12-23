@@ -131,7 +131,8 @@ docker compose logs --tail=100 llm
 | Инструмент | Действие |
 |---|---|
 | `awx_list_inventories`, `awx_list_hosts` | Поиск инвентарей и узлов |
-| `awx_list_job_templates` | Поиск шаблонов диагностики и деплоя |
+| `awx_list_job_templates` | Поиск шаблонов диагностики и деплоя, включая привязанный inventory |
+| `awx_job_template_inventory` | Имя и ID инвентаря, заданного в указанном шаблоне AWX |
 | `awx_list_jobs` | Поиск недавних заданий |
 | `awx_job_status`, `awx_job_events` | Статус заданий и события для диагностики |
 | `prometheus_targets` | Состояние экспортеров на всех настроенных VMAgent, поиск по серверу или адресу цели |
