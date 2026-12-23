@@ -2,6 +2,14 @@ name: Publish CPU model package
 
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: CPU pilot model
+        type: choice
+        options:
+          - qwen3-4b-cpu
+          - qwen3-1.7b-cpu
+        default: qwen3-4b-cpu
 
 permissions:
   contents: read
@@ -12,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download and verify the released model
+        if: inputs.model == 'qwen3-4b-cpu'
         run: |
           set -euo pipefail
           name=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
@@ -26,21 +35,72 @@ jobs:
           printf '%s  %s\n' 3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597 "package/$name" | sha256sum --check
           curl --fail --location --retry 3 --output package/LICENSE-Qwen3.txt "$release/LICENSE-Qwen3.txt"
 
-      - name: Build model data image
+      - name: Download and verify the 1.7B model
+        if: inputs.model == 'qwen3-1.7b-cpu'
         run: |
+          set -euo pipefail
+          name=Qwen3-1.7B-Q4_K_M.gguf
+          mkdir -p package
+          curl --fail --location --retry 3 --output "package/$name" "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/bd59ef4c1c7af8b7ade0d473f3ab0d48b9f1d338/$name"
+          printf '%s  %s\n' b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897 "package/$name" | sha256sum --check
+          curl --fail --location --retry 3 --output package/LICENSE-Qwen3.txt https://huggingface.co/Qwen/Qwen3-1.7B/raw/main/LICENSE
+
+      - name: Smoke test native tool calling on the 1.7B model
+        if: inputs.model == 'qwen3-1.7b-cpu'
+        run: |
+          set -euo pipefail
+          docker run -d --name cpu-model-test -p 127.0.0.1:8080:8080 \
+            -v "$PWD/package:/models:ro" ghcr.io/ggml-org/llama.cpp:server \
+            --model /models/Qwen3-1.7B-Q4_K_M.gguf --alias qwen17b-cpu \
+            --host 0.0.0.0 --port 8080 --ctx-size 2048 --threads 4 --jinja --reasoning off
+          trap 'docker rm -f cpu-model-test >/dev/null' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then break; fi
+            sleep 2
+          done
+          python3 - <<'PY'
+          import json, urllib.request
+          tools = [
+              {"type": "function", "function": {"name": "awx_list_job_templates", "description": "Find AWX job templates", "parameters": {"type": "object", "properties": {"search": {"type": "string"}, "page": {"type": "integer"}}}}},
+              {"type": "function", "function": {"name": "awx_list_inventories", "description": "Find AWX inventories", "parameters": {"type": "object", "properties": {"search": {"type": "string"}, "page": {"type": "integer"}}}}},
+          ]
+          for prompt, expected in [
+              ("Найди в AWX один шаблон задания и его ID.", "awx_list_job_templates"),
+              ("Найди в AWX один инвентарь и его ID.", "awx_list_inventories"),
+          ]:
+              body = {"model": "qwen17b-cpu", "messages": [{"role": "system", "content": "Use tools to answer questions about AWX."}, {"role": "user", "content": prompt}], "tools": tools, "tool_choice": "auto", "temperature": 0.2, "seed": 42, "max_tokens": 96}
+              req = urllib.request.Request("http://127.0.0.1:8080/v1/chat/completions", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=180) as response:
+                  message = json.load(response)["choices"][0]["message"]
+              calls = message.get("tool_calls") or []
+              assert any(call["function"]["name"] == expected for call in calls), message
+              print(f"Native function call verified: {expected}")
+          PY
+
+      - name: Build model data image
+        env:
+          MODEL_TAG: ${{ inputs.model }}
+        run: |
+          if [[ "$MODEL_TAG" == qwen3-1.7b-cpu ]]; then
+            model_name=Qwen3-1.7B-Q4_K_M.gguf
+          else
+            model_name=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          fi
           cat > package/Dockerfile <<'EOF'
           FROM scratch
+          ARG MODEL_FILE
           LABEL org.opencontainers.image.source="https://github.com/Destian1995/mcp_monitoring_awx"
-          LABEL org.opencontainers.image.description="Qwen3 4B Instruct GGUF Q4_K_M, quantized by Unsloth from Qwen3-4B-Instruct-2507"
+          LABEL org.opencontainers.image.description="Qwen3 CPU pilot GGUF Q4_K_M, quantized by Unsloth"
           LABEL org.opencontainers.image.licenses="Apache-2.0"
-          COPY Qwen3-4B-Instruct-2507-Q4_K_M.gguf /models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          COPY ${MODEL_FILE} /models/${MODEL_FILE}
           COPY LICENSE-Qwen3.txt /LICENSE-Qwen3.txt
           EOF
-          docker build --tag ghcr.io/destian1995/mcp-monitoring-awx-model:qwen3-4b-cpu package
+          docker build --build-arg "MODEL_FILE=$model_name" --tag "ghcr.io/destian1995/mcp-monitoring-awx-model:$MODEL_TAG" package
 
       - name: Publish package to GHCR
         env:
           PACKAGE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODEL_TAG: ${{ inputs.model }}
         run: |
           printf '%s' "$PACKAGE_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push ghcr.io/destian1995/mcp-monitoring-awx-model:qwen3-4b-cpu
+          docker push "ghcr.io/destian1995/mcp-monitoring-awx-model:$MODEL_TAG"

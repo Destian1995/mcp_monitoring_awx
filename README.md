@@ -88,11 +88,13 @@ docker compose exec -T mcp python -m monitoring_mcp.check --backends
 
 ## Пилотная модель на CPU
 
-Для функциональной проверки инструментов AWX и VMAgent можно использовать Qwen3-4B-Instruct-2507 в формате GGUF Q4_K_M. На имеющемся сервере без GPU скорость зависит от процессора и доступных инструкций. Профиль `cpu` использует четыре потока, контекст 16384 токена и один запрос за раз.
+Для функциональной проверки инструментов AWX и VMAgent можно использовать Qwen3-4B-Instruct-2507 или более лёгкую Qwen3-1.7B в формате GGUF Q4_K_M. На имеющемся сервере без GPU скорость зависит от процессора и доступных инструкций. Профиль `cpu` использует шесть потоков, контекст 16384 токена и один запрос за раз. Режим reasoning отключён для коротких диагностических запросов.
 
 Загрузите [GGUF-файл модели](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/blob/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf) в `models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`. Подготовьте CPU-образ `ghcr.io/ggml-org/llama.cpp:server` и проверьте его на сервере. Для закрытого контура используйте `docker save` и `docker load`.
 
 Если сервер имеет доступ к GitHub, модель можно загрузить из Release скриптом `bash scripts/download-cpu-model.sh`. Скрипт проверяет SHA-256 каждого фрагмента и собранного GGUF-файла.
+
+Если в корпоративной сети доступен GHCR, скрипт `bash scripts/switch-cpu-model.sh qwen17b-cpu` загрузит лёгкую модель, проверит её SHA-256, переключит CPU-профиль и запустит контейнер. Для возврата к Qwen3 4B используется `bash scripts/switch-cpu-model.sh qwen4b-cpu`.
 
 ```bash
 docker run --rm --network none ghcr.io/ggml-org/llama.cpp:server --version

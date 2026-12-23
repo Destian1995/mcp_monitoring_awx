@@ -51,12 +51,14 @@ services:
       - --ctx-size
       - ${CPU_LLM_CTX_SIZE:-16384}
       - --threads
-      - ${CPU_LLM_THREADS:-4}
+      - ${CPU_LLM_THREADS:-6}
       - --n-gpu-layers
       - "0"
       - --parallel
       - "1"
       - --jinja
+      - --reasoning
+      - ${CPU_LLM_REASONING:-off}
     volumes:
       - ${MODEL_DIR:-./models}:/models:ro
     networks:
