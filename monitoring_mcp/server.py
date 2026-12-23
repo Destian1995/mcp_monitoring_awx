@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from mcp.server.fastmcp import FastMCP
 
 from .api import awx_page, positive_id, request_json
-from .awx_catalog import awx_find_resources, awx_job_template_details, awx_related_resources, awx_resource_details
+from .awx_catalog import awx_find_resources, awx_job_template_details, awx_related_resources, awx_resource_details, search_resource
 
 
 mcp = FastMCP(
@@ -16,9 +16,10 @@ mcp = FastMCP(
         "Use AWX and VMAgent target status for infrastructure diagnosis. AWX terminology: credentials are креды or учётки; "
         "users are AWX login accounts. A Job Template (шаблон) specifies a project, playbook file, inventory, and credentials. "
         "A project contains Ansible playbooks. Inventory contains hosts and groups, and inventory sources populate it. "
-        "A Workflow Job Template (сценарий) connects workflow nodes. Use awx_find_resources for search, awx_job_template_details for "
+        "A Workflow Job Template (сценарий) connects workflow nodes. For a named object, use awx_find_resources with resource=auto. "
+        "When asked for the inventory, project, credentials or playbook of a template, look up the template name first. Use awx_job_template_details for "
         "the configured project, playbook, inventory, and credentials of a template, and awx_related_resources for related lists. "
-        "For the inventory configured in a named template use awx_job_template_inventory. Use the IDs and names returned by AWX. "
+        "For the inventory configured in a named template use awx_job_template_inventory. Answer using returned fields; if search finds a different resource type, read its relationships. Use the IDs and names returned by AWX. "
         "Launch a job when requested using an approved template and explicit target. Check the returned job ID and status. "
         "After deploying an exporter, find its matching target with health up. Report missing targets and unreachable sources."
     ),
@@ -52,7 +53,7 @@ def awx_list_hosts(inventory_id: int, search: str = "", page: int = 1) -> dict:
 @mcp.tool()
 def awx_list_job_templates(search: str = "", page: int = 1) -> dict:
     """Find AWX job templates by template name with attached inventory, project, playbook, and credentials."""
-    return awx_find_resources("job_templates", search, page)
+    return search_resource("job_templates", search, page)
 
 
 def _template_inventory_fields(template: dict) -> dict:

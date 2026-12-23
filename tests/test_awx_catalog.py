@@ -10,6 +10,50 @@ def collection(*items):
 
 
 class CatalogTests(unittest.TestCase):
+    @patch("monitoring_mcp.awx_catalog.request_json", return_value={
+        "id": 7, "name": "Windows deployment", "inventory": 42, "project": 3,
+        "playbook": "deploy.yml",
+        "summary_fields": {"inventory": {"id": 42, "name": "Windows servers"},
+                           "project": {"id": 3, "name": "Deployment project"}},
+    })
+    @patch("monitoring_mcp.api.request_json")
+    def test_wrong_resource_type_finds_template_and_its_inventory_by_exact_name(self, request, detail):
+        def fetch(service, path, *, params):
+            if path == "/api/v2/job_templates/" and params.get("name") == "Windows deployment":
+                return collection({"id": 7, "name": "Windows deployment", "inventory": 42})
+            if path == "/api/v2/job_templates/7/credentials/":
+                return collection({"id": 11, "name": "Machine credential"})
+            return collection()
+
+        request.side_effect = fetch
+        result = catalog.awx_find_resources("inventories", "Windows deployment")
+        self.assertEqual(result["requested_resource"], "inventories")
+        self.assertEqual(result["requested_resource_count"], 0)
+        self.assertEqual(result["resource"], "job_templates")
+        self.assertEqual(result["count"], 1)
+        template = result["results"][0]
+        self.assertEqual(template["inventory_name"], "Windows servers")
+        self.assertEqual(template["project_name"], "Deployment project")
+        self.assertEqual(template["credentials"][0]["name"], "Machine credential")
+        detail.assert_called_once_with("AWX", "/api/v2/job_templates/7/")
+
+    @patch("monitoring_mcp.api.request_json")
+    def test_auto_lookup_returns_actual_types_when_exact_name_is_ambiguous(self, request):
+        def fetch(service, path, *, params):
+            if path == "/api/v2/inventories/":
+                return collection({"id": 42, "name": "Common name"})
+            if path == "/api/v2/projects/":
+                return collection({"id": 3, "name": "Common name"})
+            if path == "/api/v2/credentials/":
+                raise RuntimeError("AWX returned HTTP 403")
+            return collection()
+
+        request.side_effect = fetch
+        result = catalog.awx_find_resources(search="Common name")
+        self.assertEqual(result["count"], 2)
+        self.assertEqual({item["resource"] for item in result["results"]}, {"inventories", "projects"})
+        self.assertEqual(result["lookup_errors"][0]["resource"], "credentials")
+
     @patch("monitoring_mcp.api.request_json", return_value=collection({
         "id": 4, "name": "Windows credential", "credential_type": 1,
         "summary_fields": {"credential_type": {"id": 1, "name": "Machine"}},

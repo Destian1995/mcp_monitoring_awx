@@ -1,5 +1,6 @@
 """Read-only AWX resource discovery and relationships."""
 
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit, urlunsplit
 
 from .api import awx_page, positive_id, request_json
@@ -128,9 +129,7 @@ def _page(kind: str, path: str, page: int, **filters) -> dict:
     return data
 
 
-def awx_find_resources(resource: str, search: str = "", page: int = 1) -> dict:
-    """Search AWX objects by name: credentials (креды, учётка), users (пользователи), job_templates (шаблоны), inventories (инвентари), inventory_sources (источники), projects (проекты), workflow_job_templates (сценарии), hosts, groups, organizations, teams, credential_types, jobs, execution_environments, playbooks."""
-    kind = _resource(resource)
+def search_resource(kind: str, search: str, page: int) -> dict:
     if kind == "playbooks":
         if not search.strip():
             raise ValueError("Playbooks belong to a project. Use awx_related_resources(resource='projects', relation='playbooks', name=...)")
@@ -148,6 +147,67 @@ def _exact_matches(kind: str, name: str, page: int) -> dict:
     if kind == "workflow_nodes":
         field = "identifier"
     return _page(kind, f"/api/v2/{_endpoint(kind)}/", page, **{field: name})
+
+
+def _find_exact_name(name: str, page: int, exclude: str = "") -> dict:
+    # Job runs and workflow nodes can share names with their parent templates.
+    kinds = [kind for kind in RESOURCE_FIELDS if kind not in {exclude, "jobs", "workflow_nodes"}]
+    matches = []
+    errors = []
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        requests = [(kind, executor.submit(_exact_matches, kind, name, page)) for kind in kinds]
+        for kind, request in requests:
+            try:
+                result = request.result()
+            except RuntimeError as exc:
+                errors.append({"resource": kind, "error": str(exc)})
+                continue
+            if result["count"]:
+                matches.append(result)
+
+    if len(errors) == len(kinds):
+        raise RuntimeError("AWX name lookup failed in every searched resource")
+    if len(matches) == 1:
+        result = matches[0]
+        if result["count"] == 1 and len(result["results"]) == 1:
+            try:
+                result = awx_resource_details(result["resource"], resource_id=result["results"][0]["id"])
+            except RuntimeError as exc:
+                errors.append({"resource": result["resource"], "error": str(exc)})
+        result["message"] = f"Found exact name in AWX {result['resource']}. Read the returned object's relationship fields."
+    else:
+        result = {
+            "resource": "auto",
+            "count": sum(match["count"] for match in matches),
+            "page": page,
+            "has_more": any(match["has_more"] for match in matches),
+            "results": [
+                {"resource": match["resource"], **item}
+                for match in matches for item in match["results"]
+            ],
+            "message": "Exact name exists in several AWX resource types; use the relevant object." if matches else
+                       "No exact name matches in the accessible AWX resource types.",
+        }
+    if errors:
+        result["lookup_errors"] = errors
+    result["searched_name"] = name
+    return result
+
+
+def awx_find_resources(resource: str = "auto", search: str = "", page: int = 1) -> dict:
+    """Find AWX objects by name. Use resource=auto to identify a named catalog object and read its relationships. Types include job_templates (шаблоны), inventories (инвентари), credentials (креды, учётки), projects (проекты), workflow_job_templates (сценарии), inventory_sources (источники), hosts, groups, users, organizations, teams, credential_types, execution_environments. For jobs, workflow_nodes or playbooks specify their type. If the selected type has no matches, search the exact name in other catalog types."""
+    search = search.strip()
+    if _normalize(resource) == "auto":
+        if not search:
+            raise ValueError("Provide the object name or a resource type")
+        return _find_exact_name(search, page)
+    kind = _resource(resource)
+    result = search_resource(kind, search, page)
+    if result["count"] == 0 and search and kind != "playbooks":
+        result = _find_exact_name(search, page, exclude=kind)
+        result["requested_resource"] = kind
+        result["requested_resource_count"] = 0
+    return result
 
 
 def awx_resource_details(resource: str, name: str = "", resource_id: int = 0, page: int = 1) -> dict:
