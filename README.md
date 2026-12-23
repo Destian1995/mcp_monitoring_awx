@@ -90,6 +90,8 @@ docker compose exec -T mcp python -m monitoring_mcp.check --backends
 
 Загрузите [GGUF-файл модели](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/blob/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf) в `models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`. Подготовьте CPU-образ `ghcr.io/ggml-org/llama.cpp:server` и проверьте его на сервере. Для закрытого контура используйте `docker save` и `docker load`.
 
+Если сервер имеет доступ к GitHub, модель можно загрузить из Release скриптом `bash scripts/download-cpu-model.sh`. Скрипт проверяет SHA-256 каждого фрагмента и собранного GGUF-файла.
+
 ```bash
 docker run --rm --network none ghcr.io/ggml-org/llama.cpp:server --version
 docker compose --profile cpu up -d llm-cpu
