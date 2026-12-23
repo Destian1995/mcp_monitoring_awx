@@ -1,0 +1,46 @@
+name: Publish CPU model package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify the released model
+        run: |
+          set -euo pipefail
+          name=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          release=https://github.com/Destian1995/mcp_monitoring_awx/releases/download/qwen3-4b-cpu
+          mkdir -p package
+          curl --fail --location --retry 3 --output "package/$name" "$release/$name.part-000"
+          printf '%s  %s\n' edcb633f751772c4db4410396091a624c420e9617964854ce720d186f128529c "package/$name" | sha256sum --check
+          curl --fail --location --retry 3 --output package/model-part-001 "$release/$name.part-001"
+          printf '%s  %s\n' 376b1a5f72a7e40e4d14a254dc0aae7d4acf1f1b9c32fe9dad000fd069a9b061 package/model-part-001 | sha256sum --check
+          cat package/model-part-001 >> "package/$name"
+          rm package/model-part-001
+          printf '%s  %s\n' 3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597 "package/$name" | sha256sum --check
+          curl --fail --location --retry 3 --output package/LICENSE-Qwen3.txt "$release/LICENSE-Qwen3.txt"
+
+      - name: Build model data image
+        run: |
+          cat > package/Dockerfile <<'EOF'
+          FROM scratch
+          LABEL org.opencontainers.image.source="https://github.com/Destian1995/mcp_monitoring_awx"
+          LABEL org.opencontainers.image.description="Qwen3 4B Instruct GGUF Q4_K_M, quantized by Unsloth from Qwen3-4B-Instruct-2507"
+          LABEL org.opencontainers.image.licenses="Apache-2.0"
+          COPY Qwen3-4B-Instruct-2507-Q4_K_M.gguf /models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          COPY LICENSE-Qwen3.txt /LICENSE-Qwen3.txt
+          EOF
+          docker build --tag ghcr.io/destian1995/mcp-monitoring-awx-model:qwen3-4b-cpu package
+
+      - name: Publish package to GHCR
+        env:
+          PACKAGE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$PACKAGE_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push ghcr.io/destian1995/mcp-monitoring-awx-model:qwen3-4b-cpu
