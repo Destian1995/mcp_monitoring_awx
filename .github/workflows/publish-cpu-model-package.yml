@@ -40,10 +40,11 @@ jobs:
         run: |
           set -euo pipefail
           name=Qwen3-1.7B-Q4_K_M.gguf
+          release=https://github.com/Destian1995/mcp_monitoring_awx/releases/download/qwen3-1.7b-cpu
           mkdir -p package
-          curl --fail --location --retry 3 --output "package/$name" "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/bd59ef4c1c7af8b7ade0d473f3ab0d48b9f1d338/$name"
+          curl --fail --location --retry 3 --output "package/$name" "$release/$name"
           printf '%s  %s\n' b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897 "package/$name" | sha256sum --check
-          curl --fail --location --retry 3 --output package/LICENSE-Qwen3.txt https://huggingface.co/Qwen/Qwen3-1.7B/raw/main/LICENSE
+          curl --fail --location --retry 3 --output package/LICENSE-Qwen3.txt "$release/LICENSE-Qwen3.txt"
 
       - name: Smoke test native tool calling on the 1.7B model
         if: inputs.model == 'qwen3-1.7b-cpu'
