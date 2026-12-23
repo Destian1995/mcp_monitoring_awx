@@ -49,7 +49,7 @@ services:
       - --port
       - "8080"
       - --ctx-size
-      - ${CPU_LLM_CTX_SIZE:-8192}
+      - ${CPU_LLM_CTX_SIZE:-16384}
       - --threads
       - ${CPU_LLM_THREADS:-4}
       - --n-gpu-layers
